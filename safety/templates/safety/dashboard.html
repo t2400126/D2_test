@@ -1,0 +1,159 @@
+```django
+{% extends "safety/admin_base.html" %}
+
+{% block title %}ダッシュボード{% endblock %}
+
+{% block content %}
+
+<h1>ダッシュボード</h1>
+
+{% if not alert %}
+
+    <p>
+        まだ発報がありません。
+        発報画面から安否確認を開始できます。
+    </p>
+
+{% else %}
+
+    <p>
+        発報: {{ alert.created_at|date:"Y/n/j H:i" }}
+        （{{ alert.get_trigger_display }}・{{ alert.get_kind_display }}）
+        {{ alert.reason }}
+        有効期限: {{ alert.expires_at|date:"n/j H:i" }}
+    </p>
+
+    {% include "safety/filter.html" %}
+
+    {% include "safety/refresh.html" %}
+
+    <p>
+        「更新」を押すと、遅れて届いた回答や、
+        回答の変更（再回答）も含めて最新の内容で集計し直します。
+    </p>
+
+    <h2>回答状況</h2>
+
+    <p>回答率: {{ s.rate }}%</p>
+    <p>{{ s.answered }} / {{ s.total }}名</p>
+
+    <p>無事: {{ s.ok }}名</p>
+    <p>軽傷: {{ s.minor }}名</p>
+    <p>重傷（要救助）: {{ s.severe }}名</p>
+    <p>家族被害あり: {{ s.family_damaged }}名</p>
+    <p>未回答: {{ s.unanswered }}名</p>
+
+    <p>
+        <a href="{% url 'safety:responses' %}?alert={{ alert.pk }}">
+            一覧を見る
+        </a>
+    </p>
+
+    <h2>本人安否の内訳（全{{ s.total }}名）</h2>
+
+    {% for b in bars %}
+        <p>
+            {{ b.label }}: {{ b.count }}
+        </p>
+    {% endfor %}
+
+    <h2>優先対応者（{{ p_total }}件）</h2>
+
+    <p>
+        名前をクリックすると、判定の理由が表示されます。
+    </p>
+
+    <p>
+        高・中 ({{ p_total }})
+        高のみ ({{ p_counts.high }})
+        中のみ ({{ p_counts.mid }})
+    </p>
+
+    {% for r in priority %}
+
+        <div class="priority-item">
+
+            {% include "safety/badge.html" %}
+
+            <p>{{ r.name }}</p>
+
+            <p>
+                {{ r.department }} / {{ r.site }}
+                本人: {{ r.condition }}
+                家族: {{ r.family }}
+            </p>
+
+            <p>
+                <strong>判定理由</strong>
+                （{{ r.source_label }}
+                {% if r.judged_at %}
+                    {{ r.judged_at }}
+                {% endif %}）
+            </p>
+
+            <p>{{ r.reason }}</p>
+
+            {% if r.comment %}
+                <p>
+                    コメント: 「{{ r.comment }}」
+                </p>
+            {% endif %}
+
+        </div>
+
+    {% empty %}
+
+        <p>優先対応者はいません。</p>
+
+    {% endfor %}
+
+    {% if p_total %}
+        <p>
+            <a href="{% url 'safety:responses' %}?alert={{ alert.pk }}&priority=1">
+                すべて見る
+            </a>
+        </p>
+    {% endif %}
+
+    <h2>部署別の集計</h2>
+
+    {% if by_dept %}
+
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>部署</th>
+                    <th>対象</th>
+                    <th>回答率</th>
+                    <th>無事</th>
+                    <th>軽傷</th>
+                    <th>重傷</th>
+                    <th>未回答</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for d in by_dept %}
+                    <tr>
+                        <td>{{ d.employee__department__name }}</td>
+                        <td>{{ d.total }}</td>
+                        <td>{{ d.rate }}%</td>
+                        <td>{{ d.ok }}</td>
+                        <td>{{ d.minor }}</td>
+                        <td>{{ d.severe }}</td>
+                        <td>{{ d.unanswered }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+
+    {% else %}
+
+        <p>部署別の集計データはありません。</p>
+
+    {% endif %}
+
+{% endif %}
+
+{% endblock %}
+```

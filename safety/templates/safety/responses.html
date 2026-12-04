@@ -1,0 +1,121 @@
+```django
+{% extends "safety/admin_base.html" %}
+
+{% block title %}回答一覧{% endblock %}
+
+{% block content %}
+
+<h1>回答一覧</h1>
+
+{% if not alert %}
+
+    <p class="notice">まだ発報がありません。</p>
+
+{% else %}
+
+    {% include "safety/filter.html" %}
+    {% include "safety/refresh.html" %}
+
+    <form method="get" class="filters">
+
+        <input type="hidden" name="alert" value="{{ alert.pk }}">
+        <input type="hidden" name="department" value="{{ sel_department }}">
+        <input type="hidden" name="site" value="{{ sel_site }}">
+
+        <select name="condition" aria-label="本人の安否">
+            <option value="">本人: すべて</option>
+            {% for v, l in conditions %}
+                <option value="{{ v }}" {% if sel_condition == v %}selected{% endif %}>
+                    {{ l }}
+                </option>
+            {% endfor %}
+        </select>
+
+        <select name="family" aria-label="家族の安否">
+            <option value="">家族: すべて</option>
+            {% for v, l in families %}
+                <option value="{{ v }}" {% if sel_family == v %}selected{% endif %}>
+                    {{ l }}
+                </option>
+            {% endfor %}
+        </select>
+
+        <label>
+            <input type="checkbox" name="comment_only" value="1"
+                   {% if request.GET.comment_only %}checked{% endif %}>
+            コメントありのみ
+        </label>
+
+        <label>
+            <input type="checkbox" name="priority" value="1"
+                   {% if request.GET.priority %}checked{% endif %}>
+            優先対応者のみ
+        </label>
+
+        <input type="search" name="q"
+               placeholder="氏名で検索"
+               value="{{ request.GET.q }}">
+
+        <button type="submit" class="sub">検索</button>
+
+    </form>
+
+    <p>表示中 {{ rows|length }}件（緊急度の高い順）</p>
+
+    <div class="scroll">
+
+        <table>
+            <thead>
+                <tr>
+                    <th>緊急度</th>
+                    <th>社員ID</th>
+                    <th>氏名</th>
+                    <th>部署</th>
+                    <th>拠点</th>
+                    <th>本人</th>
+                    <th>家族</th>
+                    <th>現在地</th>
+                    <th>出社</th>
+                    <th>コメント</th>
+                    <th>回答時刻</th>
+                </tr>
+            </thead>
+
+            <tbody>
+
+                {% for r in rows %}
+                    <tr>
+                        <td>
+                            {% include "safety/badge.html" %}
+                        </td>
+                        <td>{{ r.employee.employee_id }}</td>
+                        <td>{{ r.employee.name }}</td>
+                        <td>{{ r.employee.department }}</td>
+                        <td>{{ r.employee.site }}</td>
+                        <td>{{ r.get_condition_display }}</td>
+                        <td>{{ r.get_family_status_display }}</td>
+                        <td>{{ r.get_location_display }}</td>
+                        <td>{{ r.get_attendance_display }}</td>
+                        <td>
+                            {{ r.comment|default:"–" }}
+                            {% if r.urgency_reason and r.comment %}
+                                <div class="ai-note">
+                                    理由: {{ r.urgency_reason }}
+                                </div>
+                            {% endif %}
+                        </td>
+                        <td>{{ r.answered_at|date:"H:i" }}</td>
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td colspan="11">該当する回答はありません。</td>
+                    </tr>
+                {% endfor %}
+
+            </tbody>
+        </table>
+    </div>
+
+{% endif %}
+
+{% endblock %}

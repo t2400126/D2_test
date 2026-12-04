@@ -1,0 +1,109 @@
+
+{% extends "safety/admin_base.html" %}
+
+{% block title %}送信履歴・デモ用リンク{% endblock %}
+
+{% block content %}
+
+<h1>送信履歴・デモ用リンク</h1>
+
+{% if not alert %}
+
+    <p>まだ発報がありません。発報画面から発報してください。</p>
+
+{% else %}
+
+    <p>
+        各社員に送信したメッセージと、回答画面の専用URLです。
+    </p>
+
+    {% if MAIL_DEMO %}
+        <p>
+            デモモードのため<strong>疑似送信</strong>です。
+            専用URLを開けば、メールを受け取った社員と同じ画面で回答できます。
+        </p>
+    {% endif %}
+
+    {% include "safety/filter.html" %}
+    {% include "safety/refresh.html" %}
+
+    <table class="table">
+        <thead>
+            <tr>
+                <th>社員ID</th>
+                <th>氏名</th>
+                <th>部署</th>
+                <th>拠点</th>
+                <th>状況</th>
+                <th>送信</th>
+                <th>回答画面（専用URL）</th>
+                <th>送信メッセージ</th>
+            </tr>
+        </thead>
+
+        <tbody>
+            {% for r in rows %}
+                <tr>
+                    <td>{{ r.employee.employee_id }}</td>
+                    <td>{{ r.employee.name }}</td>
+                    <td>{{ r.employee.department }}</td>
+                    <td>{{ r.employee.site }}</td>
+
+                    <td>
+                        {% if r.is_answered %}
+                            回答済み（{{ r.get_condition_display }}）
+                        {% else %}
+                            未回答
+                        {% endif %}
+                    </td>
+
+                    <td>
+                        {% if r.last_message %}
+                            {{ r.send_count }}回
+                            <br>
+                            {{ r.last_message.created_at|date:"n/j H:i" }}
+                            <br>
+                            {% if r.last_message.delivered %}
+                                実送信
+                            {% else %}
+                                疑似送信
+                            {% endif %}
+                        {% else %}
+                            未送信
+                        {% endif %}
+                    </td>
+
+                    <td>
+                        {% if r.token %}
+                            <a href="{% url 'safety:answer' token=r.token %}"
+                               target="_blank">
+                                回答画面を開く
+                            </a>
+                        {% else %}
+                            –
+                        {% endif %}
+                    </td>
+
+                    <td>
+                        {% if r.last_message %}
+                            <strong>
+                                {{ r.last_message.get_kind_display }}の本文
+                            </strong>
+                            <p>{{ r.last_message.body|linebreaksbr }}</p>
+                        {% else %}
+                            –
+                        {% endif %}
+                    </td>
+                </tr>
+
+            {% empty %}
+                <tr>
+                    <td colspan="8">対象者がいません。</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+{% endif %}
+
+{% endblock %}

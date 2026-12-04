@@ -1,0 +1,7 @@
+<form method="post" action="{% url 'safety:rejudge' %}" class="inline-form">
+  {% csrf_token %}
+  <input type="hidden" name="alert" value="{{ alert.pk }}">
+  <input type="hidden" name="next" value="{{ refresh_url }}">
+  <button type="submit" class="sub small">AI判定を更新（AI未判定のコメント {{ ai_pending }}件）</button>
+  <button type="submit" name="scope" value="all" class="sub small">すべて再判定</button>
+</form>

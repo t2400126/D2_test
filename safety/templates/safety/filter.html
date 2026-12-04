@@ -1,0 +1,22 @@
+<form method="get" class="filters">
+  <select name="alert" aria-label="発報">
+    {% for a in alerts %}
+      <option value="{{ a.pk }}" {% if a.pk == alert.pk %}selected{% endif %}>{{ a }}</option>
+    {% endfor %}
+  </select>
+  <select name="department" aria-label="部署">
+    <option value="">部署: すべて</option>
+    {% for d in departments %}
+      <option value="{{ d.pk }}"
+              {% if sel_department == d.pk|stringformat:"s" %}selected{% endif %}>{{ d.name }}</option>
+    {% endfor %}
+  </select>
+  <select name="site" aria-label="拠点">
+    <option value="">拠点: すべて</option>
+    {% for s in sites %}
+      <option value="{{ s.pk }}"
+              {% if sel_site == s.pk|stringformat:"s" %}selected{% endif %}>{{ s.name }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit" class="sub">絞り込む</button>
+</form>

@@ -1,0 +1,37 @@
+{% extends "safety/base.html" %}
+{% block title %}安否の回答{% endblock %}
+{% block content %}
+<h1>安否確認の回答</h1>
+<p>
+  <strong>{{ recipient.employee.name }}</strong> さん（社員ID: {{ recipient.employee.employee_id }}）
+</p>
+<p class="notice">{{ recipient.alert.body|linebreaksbr }}</p>
+{% if recipient.is_answered %}<p class="msg">回答済みです。内容を変更できます。</p>{% endif %}
+<form method="post" novalidate>
+  {% csrf_token %}
+  {% if form.errors %}
+    <p class="errorbox" role="alert">
+      {% if missing_labels %}
+        入力漏れがあります（{{ missing_labels|join:"、" }}）。赤く表示された項目を選んでください。
+      {% else %}
+        入力内容を確認してください。赤く表示された項目を直してください。
+      {% endif %}
+    </p>
+  {% endif %}
+  {% for field in form %}
+    <fieldset class="{% if field.errors %}has-error{% endif %}"
+              {% if field.errors %}aria-invalid="true"{% endif %}>
+      <legend>{{ field.label }}</legend>
+      {{ field }}
+      {{ field.errors }}
+    </fieldset>
+  {% endfor %}
+  <button type="submit">入力内容を確認する</button>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+  var firstError = document.querySelector('.has-error');
+  if (firstError) { firstError.scrollIntoView({ block: 'center' }); }
+</script>
+{% endblock %}

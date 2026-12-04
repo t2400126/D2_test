@@ -1,0 +1,209 @@
+
+{% extends "safety/admin_base.html" %}
+
+{% block title %}発報{% endblock %}
+
+{% block content %}
+
+<h1>発報</h1>
+
+<div class="two-col">
+
+    <!-- 手動発報 -->
+    <section class="panel" aria-labelledby="h-manual">
+        <h2 id="h-manual">手動発報</h2>
+
+        <form method="post" id="issue-form">
+            {% csrf_token %}
+
+            {% for field in issue_form %}
+                <div class="field">
+                    <label for="{{ field.id_for_label }}">
+                        {{ field.label }}
+                    </label>
+
+                    {{ field }}
+                    {{ field.errors }}
+                </div>
+            {% endfor %}
+
+            <button type="submit" class="danger">
+                発報する
+            </button>
+        </form>
+    </section>
+
+    <!-- 自動発報の設定 -->
+    <section class="panel" aria-labelledby="h-auto">
+        <h2 id="h-auto">自動発報の条件</h2>
+
+        <form method="post">
+            {% csrf_token %}
+
+            <div class="field switch-row">
+                <input
+                    type="checkbox"
+                    id="{{ auto_form.enabled.id_for_label }}"
+                    name="enabled"
+                    {% if auto_form.enabled.value %}checked{% endif %}
+                    style="width:22px;height:22px"
+                >
+
+                <label
+                    for="{{ auto_form.enabled.id_for_label }}"
+                    style="margin:0"
+                >
+                    自動発報を有効にする
+                    （現在:
+                    {% if setting.enabled %}ON{% else %}OFF{% endif %}）
+                </label>
+            </div>
+
+            <div class="field">
+                <label for="{{ auto_form.region.id_for_label }}">
+                    地域
+                </label>
+                {{ auto_form.region }}
+                {{ auto_form.region.errors }}
+            </div>
+
+            <div class="field">
+                <label for="{{ auto_form.min_scale.id_for_label }}">
+                    震度
+                </label>
+                {{ auto_form.min_scale }}
+                {{ auto_form.min_scale.errors }}
+            </div>
+
+            <button type="submit" name="save_auto" value="1">
+                保存
+            </button>
+
+            <p class="notice">
+                既定は「山梨県内で震度4以上」です。
+                地震情報を定期的に確認し、条件を満たすと
+                全社員へ自動で発報します。
+                （cronで check_earthquake を毎分実行）
+            </p>
+        </form>
+
+        <!-- 地震情報の手動確認 -->
+        <form
+            method="post"
+            action="{% url 'safety:quake_check' %}"
+            class="inline-form"
+        >
+            {% csrf_token %}
+
+            <button type="submit" class="sub">
+                地震情報を今すぐ確認（更新）
+            </button>
+        </form>
+    </section>
+
+</div>
+
+{% include "safety/refresh.html" %}
+
+<!-- 発報履歴 -->
+<h2>発報履歴</h2>
+
+<div class="scroll">
+    <table>
+        <thead>
+            <tr>
+                <th>発報日時</th>
+                <th>方式</th>
+                <th>種別</th>
+                <th>きっかけ</th>
+                <th class="num">送信数</th>
+                <th class="num">回答率</th>
+                <th></th>
+            </tr>
+        </thead>
+
+        <tbody>
+            {% for a in history %}
+                <tr>
+                    <td>{{ a.created_at|date:"Y/n/j H:i" }}</td>
+                    <td>{{ a.get_trigger_display }}</td>
+                    <td>{{ a.get_kind_display }}</td>
+                    <td>{{ a.reason|default:"–" }}</td>
+                    <td class="num">{{ a.sent }}</td>
+                    <td class="num">{{ a.rate }}%</td>
+                    <td>
+                        <a href="{% url 'safety:dashboard' %}?alert={{ a.pk }}">
+                            状況を見る
+                        </a>
+                    </td>
+                </tr>
+            {% empty %}
+                <tr>
+                    <td colspan="7">発報履歴はありません。</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<!-- 操作履歴 -->
+<h2>操作履歴</h2>
+
+<div class="scroll">
+    <table>
+        <thead>
+            <tr>
+                <th>日時</th>
+                <th>操作者</th>
+                <th>操作</th>
+                <th>内容</th>
+            </tr>
+        </thead>
+
+        <tbody>
+            {% for l in logs %}
+                <tr>
+                    <td>{{ l.created_at|date:"n/j H:i" }}</td>
+                    <td>{{ l.user|default:"システム" }}</td>
+                    <td>{{ l.action }}</td>
+                    <td>{{ l.detail }}</td>
+                </tr>
+            {% empty %}
+                <tr>
+                    <td colspan="4">操作履歴はありません。</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    const form = document.getElementById("issue-form");
+
+    if (!form) {
+        return;
+    }
+
+    form.addEventListener("submit", function (e) {
+        const target = form.querySelector('[name="target"]');
+
+        if (!target) {
+            return;
+        }
+
+        const selected =
+            target.options[target.selectedIndex].text;
+
+        if (!confirm(
+            "「" + selected + "」に発報します。よろしいですか？"
+        )) {
+            e.preventDefault();
+        }
+    });
+});
+</script>
+{% endblock %}

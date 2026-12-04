@@ -1,0 +1,28 @@
+{% extends "safety/base.html" %}
+{% block mainclass %}wide{% endblock %}
+{% block banner %}
+  {% if MAIL_DEMO %}
+    <p class="notice demo-banner">
+      デモモード: メールは実際には送信されません（疑似送信）。
+      <a href="{% url 'safety:demo_links' %}">送信履歴・デモ用リンク</a>から、各社員の回答画面を直接開けます。
+    </p>
+  {% endif %}
+{% endblock %}
+{% block topbar %}
+<div class="topbar">
+  <nav aria-label="管理メニュー">
+    <a href="{% url 'safety:dashboard' %}"
+       {% if nav == 'dashboard' %}aria-current="page"{% endif %}>ダッシュボード</a>
+    <a href="{% url 'safety:responses' %}"
+       {% if nav == 'responses' %}aria-current="page"{% endif %}>回答一覧</a>
+    <a href="{% url 'safety:issue' %}"
+       {% if nav == 'issue' %}aria-current="page"{% endif %}>発報</a>
+    <a href="{% url 'safety:unanswered' %}"
+       {% if nav == 'unanswered' %}aria-current="page"{% endif %}>未回答者フォロー</a>
+    <a href="{% url 'safety:demo_links' %}"
+       {% if nav == 'demo' %}aria-current="page"{% endif %}>送信履歴・デモ用リンク</a>
+    <a href="{% url 'admin:index' %}">データ確認</a>
+    <span class="who">{{ request.user.get_username }}</span>
+  </nav>
+</div>
+{% endblock %}

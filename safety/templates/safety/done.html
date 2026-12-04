@@ -1,0 +1,16 @@
+{% extends "safety/base.html" %}
+{% block title %}回答を受け付けました{% endblock %}
+{% block content %}
+<h1>回答を受け付けました</h1>
+<p class="msg">{{ recipient.answered_at|date:"Y年n月j日 H:i" }} に送信されました。</p>
+<dl class="summary">
+  {% for label, value in summary %}
+    <dt>{{ label }}</dt>
+    <dd>{{ value|linebreaksbr }}</dd>
+  {% endfor %}
+</dl>
+<div class="actions">
+  <a class="btn" href="{% url 'safety:guidance' recipient.token %}">次の行動案内を見る</a>
+  <a class="btn sub" href="{% url 'safety:answer' recipient.token %}">回答を変更する</a>
+</div>
+{% endblock %}

@@ -1,0 +1,4 @@
+{% if r.urgency %}
+<span class="badge {{ r.urgency }}">緊急度 {{ r.get_urgency_display }}</span>
+{% if r.urgency_source == 'ai' %}<span class="badge ai">AI</span>{% endif %}
+{% endif %}

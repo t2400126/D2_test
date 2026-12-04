@@ -1,0 +1,28 @@
+<div class="refresh-bar">
+  <a class="btn sub" id="refresh-btn" href="{{ refresh_url }}">更新</a>
+  <span class="ai-note">最終更新: <span id="updated-at">{{ updated_at|date:"H:i:s" }}</span></span>
+  <label class="ai-note">
+    <input type="checkbox" id="auto-refresh"> 自動更新（約60秒ごと）
+  </label>
+</div>
+<script>
+(function () {
+  var box = document.getElementById('auto-refresh');
+  var timer = null;
+  try { box.checked = sessionStorage.getItem('safetyAutoRefresh') === '1'; } catch (e) {}
+  function schedule() {
+    clearTimeout(timer);
+    if (!box.checked) return;
+    // 同時に大量のアクセスが重ならないよう、更新の間隔を少し散らす（54〜66秒）
+    timer = setTimeout(function () {
+      if (window.safetyRefresh) { window.safetyRefresh(true); schedule(); }
+      else { location.reload(); }
+    }, 54000 + Math.random() * 12000);
+  }
+  box.addEventListener('change', function () {
+    try { sessionStorage.setItem('safetyAutoRefresh', box.checked ? '1' : '0'); } catch (e) {}
+    schedule();
+  });
+  schedule();
+})();
+</script>

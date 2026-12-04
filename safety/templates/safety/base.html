@@ -1,0 +1,18 @@
+{% load static %}<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}安否確認システム{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'safety/style.css' %}">
+</head>
+<body>
+{% block topbar %}{% endblock %}
+<main class="{% block mainclass %}{% endblock %}">
+  {% block banner %}{% endblock %}
+  {% for m in messages %}<p class="msg {{ m.tags }}" role="status">{{ m }}</p>{% endfor %}
+  {% block content %}{% endblock %}
+</main>
+{% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,16 @@
+{% extends "safety/base.html" %}
+{% block title %}次の行動案内{% endblock %}
+{% block content %}
+<h1>次の行動案内</h1>
+<p>あなたの回答に合わせた案内です。</p>
+{% for item in items %}
+  <section class="guide-card{% if item.important %} important{% endif %}">
+    <h2>{{ item.question }}: {{ item.answer }}</h2>
+    <p>{{ item.text }}</p>
+  </section>
+{% endfor %}
+<p class="ai-note">{{ common_note }}</p>
+<div class="actions">
+  <a class="btn" href="{% url 'safety:done' recipient.token %}">確認を終える</a>
+</div>
+{% endblock %}

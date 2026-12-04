@@ -1,0 +1,142 @@
+
+{% extends "safety/admin_base.html" %}
+
+{% block title %}未回答者フォロー{% endblock %}
+
+{% block content %}
+
+<h1>未回答者フォロー</h1>
+
+{% if alert %}
+
+    {% include "safety/filter.html" %}
+
+    <p class="status-bar" aria-live="polite">
+        発報から
+        <strong id="st-elapsed">{{ elapsed }}</strong>
+        経過
+
+        回答率
+        <strong id="st-rate">{{ rate }}%</strong>
+
+        （
+        <span id="st-answered">{{ s.answered }}</span>
+        /
+        <span id="st-total">{{ s.total }}</span>
+        名）
+
+        未回答
+        <strong id="st-unanswered">{{ rows|length }}</strong>
+        名（絞り込み後）
+
+        <span id="st-expired"
+              class="badge high"
+              {% if not alert.is_expired %}hidden{% endif %}>
+            有効期限切れ: 再送できません
+        </span>
+    </p>
+
+    {% include "safety/refresh.html" %}
+
+    <p class="notice">
+        「更新」を押すと、最新の回答状況を反映します。
+        以下の操作は疑似送信であり、実際のメールは送信されません。
+    </p>
+
+    <form method="post" id="remind-form">
+        {% csrf_token %}
+
+        <div class="two-col">
+
+            <!-- 未回答者一覧 -->
+            <div class="scroll">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>
+                                <input type="checkbox"
+                                       id="check-all"
+                                       checked
+                                       aria-label="全員を選択">
+                            </th>
+                            <th>社員ID</th>
+                            <th>氏名</th>
+                            <th>部署</th>
+                            <th>拠点</th>
+                            <th>電話番号</th>
+                            <th>最終送信</th>
+                            <th>送信回数</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        {% for r in rows %}
+                            <tr>
+                                <td>
+                                    <input type="checkbox"
+                                           name="ids"
+                                           value="{{ r.pk }}"
+                                           class="row-check"
+                                           checked>
+                                </td>
+                                <td>{{ r.employee.employee_id }}</td>
+                                <td>{{ r.employee.name }}</td>
+                                <td>{{ r.employee.department }}</td>
+                                <td>{{ r.employee.site }}</td>
+                                <td>{{ r.employee.phone|default:"-" }}</td>
+                                <td>
+                                    {% if r.last_sent_at %}
+                                        {{ r.last_sent_at|date:"m/d H:i" }}
+                                    {% else %}
+                                        未送信
+                                    {% endif %}
+                                </td>
+                                <td>{{ r.send_count }}</td>
+                            </tr>
+                        {% empty %}
+                            <tr>
+                                <td colspan="8">
+                                    未回答者はいません。
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- 疑似送信内容 -->
+            <div>
+                <h2>フォロー通知内容</h2>
+
+                <label for="message-body">通知本文</label>
+
+                <textarea name="body"
+                          id="message-body"
+                          rows="8"
+                          required>安否確認への回答がまだ確認できていません。
+お手数ですが、以下のURLから安否状況を回答してください。</textarea>
+
+                <p class="notice">
+                    選択した未回答者に対して、通知を送信した記録を
+                    システムに保存します。実際のメール送信は行いません。
+                </p>
+
+                <button type="submit"
+                        class="primary"
+                        {% if alert.is_expired or not rows %}
+                            disabled
+                        {% endif %}>
+                    選択した社員に疑似送信
+                </button>
+            </div>
+
+        </div>
+    </form>
+
+{% else %}
+
+    <p class="notice">現在、発報中の情報はありません。</p>
+
+{% endif %}
+
+{% endblock %}

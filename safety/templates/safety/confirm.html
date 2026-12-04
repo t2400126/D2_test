@@ -1,0 +1,23 @@
+{% extends "safety/base.html" %}
+{% block title %}入力内容の確認{% endblock %}
+{% block content %}
+<h1>入力内容の確認</h1>
+<p>この内容で送信します。</p>
+<dl class="summary">
+  {% for label, value in summary %}
+    <dt>{{ label }}</dt>
+    <dd>{{ value|linebreaksbr }}</dd>
+  {% endfor %}
+</dl>
+<form method="post">
+  {% csrf_token %}
+  {% for f in form %}
+    <input type="hidden" name="{{ f.name }}" value="{{ f.value|default_if_none:'' }}">
+  {% endfor %}
+  <input type="hidden" name="confirmed" value="1">
+  <div class="actions">
+    <button type="submit">この内容で送信する</button>
+    <button type="submit" name="back" value="1" class="sub">修正する</button>
+  </div>
+</form>
+{% endblock %}
