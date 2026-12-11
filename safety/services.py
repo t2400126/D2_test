@@ -1,12 +1,11 @@
 
 """発報・トークン・疑似送信など、画面に依存しない業務ロジック。"""
 
-import logging
 from datetime import timedelta
 
 from django.conf import settings
 from django.core import signing
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import F
 from django.urls import reverse
 from django.utils import timezone
@@ -16,13 +15,12 @@ from . import quake
 from .models import (
     Alert,
     AlertRecipient,
+    AutoAlertEvent,
     AutoAlertSetting,
     Employee,
     OperationLog,
     SentMessage,
 )
-
-logger = logging.getLogger(__name__)
 
 # トークン署名用のsalt
 TOKEN_SALT = "safety.answer-token"
@@ -350,35 +348,20 @@ def elapsed_text(alert) -> str:
 
 
 # ====================================================================
-# 地震情報の確認と自動発報
+# WebSocketで受信した地震情報の判定と自動発報
 # ====================================================================
 
-def run_quake_check(
-    *,
-    simulate_pref=None,
-    simulate_scale=50,
-    user=None,
-    now=None,
-):
+def process_quake_event(event, *, user=None, now=None):
+    """WebSocketで受信したP2P地震情報を判定し、条件を満たせば発報する。
+
+    判定条件:
+      - P2P情報コードが551（地震情報）
+      - 地震発生時刻から AUTO_ALERT_MAX_AGE_MINUTES 以内
+      - 設定地域の観測震度が設定震度以上
+      - 同じ地震イベントをまだ自動発報していない
+
+    別の地震イベントであれば、直前の自動発報から30分以内でも発報する。
     """
-    地震情報を確認し、条件を満たせば自動発報する。
-
-    戻り値:
-        {
-            "status": 状態,
-            "message": 表示用メッセージ,
-            "alert": 発報したAlert | None
-        }
-
-    状態:
-        disabled
-        error
-        no_event
-        below
-        cooldown
-        alerted
-    """
-
     setting = AutoAlertSetting.load()
 
     if not setting.enabled:
@@ -388,106 +371,95 @@ def run_quake_check(
             "alert": None,
         }
 
-    now = now or timezone.now()
-
-    # 動作確認用の擬似的な地震
-    if simulate_pref:
-        events = [
-            {
-                "id": f"simulated-{int(now.timestamp())}",
-                "code": 551,
-                "time": timezone.localtime(
-                    now
-                ).strftime("%Y/%m/%d %H:%M:%S.000"),
-                "points": [
-                    {
-                        "pref": simulate_pref,
-                        "scale": simulate_scale,
-                    }
-                ],
-            }
-        ]
-
-    else:
-        try:
-            events = quake.fetch_events()
-
-        except Exception as e:
-            logger.warning(
-                "地震情報の取得に失敗: %s",
-                e,
-            )
-
-            return {
-                "status": "error",
-                "message": f"地震情報の取得に失敗しました: {e}",
-                "alert": None,
-            }
-
-    if not events:
+    if not isinstance(event, dict) or event.get("code") != 551:
         return {
-            "status": "no_event",
-            "message": "地震情報はありませんでした。",
+            "status": "ignored",
+            "message": "地震情報（code=551）ではないため処理しません。",
             "alert": None,
         }
 
-    best = quake.pick_trigger_event(
-        events,
-        setting,
-        max_age_minutes=settings.AUTO_ALERT_MAX_AGE_MINUTES,
-        now=now,
-    )
-
-    newest_id = events[0].get("id", "")
-
-    if newest_id and newest_id != setting.last_event_id:
-        setting.last_event_id = newest_id
-        setting.save(update_fields=["last_event_id"])
-
-    if best is None:
+    now = now or timezone.now()
+    occurred_at = quake.event_time(event)
+    if occurred_at is None:
         return {
-            "status": "below",
+            "status": "invalid_time",
+            "message": "地震の発生時刻を読み取れないため処理しません。",
+            "alert": None,
+        }
+
+    age_seconds = (now - occurred_at).total_seconds()
+    max_age_seconds = settings.AUTO_ALERT_MAX_AGE_MINUTES * 60
+    if age_seconds < 0 or age_seconds > max_age_seconds:
+        return {
+            "status": "too_old",
             "message": (
-                f"条件（{setting.region}・"
-                f"{setting.get_min_scale_display()}）"
-                "を満たす地震はありません。"
+                f"地震の発生から{settings.AUTO_ALERT_MAX_AGE_MINUTES}分を超えているため対象外です。"
             ),
             "alert": None,
         }
 
-    # 自動発報の連続実行を防止
-    cooldown = now - timedelta(
-        minutes=settings.AUTO_ALERT_COOLDOWN_MINUTES
-    )
-
-    if Alert.objects.filter(
-        trigger=Alert.Trigger.AUTO,
-        created_at__gte=cooldown,
-    ).exists():
+    scale = quake.max_scale_in_region(event, setting.region)
+    if scale < setting.min_scale:
         return {
-            "status": "cooldown",
-            "message": "直前に自動発報済みのため、重複発報しません。",
+            "status": "below", 
+            "message": (
+                f"条件（{setting.region}・{setting.get_min_scale_display()}）"
+                "を満たしていないため発報しません。"
+            ),
             "alert": None,
         }
 
-    scale, _event = best
+    key = quake.event_key(event)
+    if not key:
+        return {
+            "status": "invalid_event",
+            "message": "地震イベントを識別できないため処理しません。",
+            "alert": None,
+        }
+
+    # 事前確認に加えてDBのunique制約でも競合時の二重発報を防止する。
+    if AutoAlertEvent.objects.filter(event_key=key).exists():
+        return {
+            "status": "duplicate",
+            "message": "この地震はすでに自動発報済みです。",
+            "alert": None,
+        }
+
     label = quake.scale_label(scale)
+    p2p_id = str(event.get("id") or "")
 
-    alert = create_alert(
-        subject=f"【安否確認】{setting.region}で{label}の地震が発生しました",
-        body=(
-            "地震が発生しました。"
-            "下記リンクから安否・現在地・出社可否を回答してください。"
-        ),
-        trigger=Alert.Trigger.AUTO,
-        kind=Alert.Kind.DISASTER,
-        reason=f"{setting.region} {label}（自動）",
-    )
+    try:
+        with transaction.atomic():
+            alert = create_alert(
+                subject=(
+                    f"【安否確認】{setting.region}で{label}の地震が発生しました"
+                ),
+                body=(
+                    "地震が発生しました。"
+                    "下記リンクから安否・現在地・出社可否を回答してください。"
+                ),
+                trigger=Alert.Trigger.AUTO,
+                kind=Alert.Kind.DISASTER,
+                reason=f"{setting.region} {label}（P2P地震情報・自動）",
+            )
+            AutoAlertEvent.objects.create(
+                event_key=key,
+                p2p_id=p2p_id,
+                earthquake_time=occurred_at,
+                alert=alert,
+            )
+    except IntegrityError:
+        # WebSocketの重複配信や複数プロセスの競合をDB制約で防ぐ。
+        if AutoAlertEvent.objects.filter(event_key=key).exists():
+            return {
+                "status": "duplicate",
+                "message": "この地震はすでに自動発報済みです。",
+                "alert": None,
+            }
+        raise
 
-    # 疑似送信
-    sent, failed = send_to_recipients(
-        alert.recipients.all()
-    )
+    # 実メールは送らず、既存仕様どおり疑似送信履歴だけを記録する。
+    sent, failed = send_to_recipients(alert.recipients.all())
 
     log_operation(
         user,

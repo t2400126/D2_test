@@ -44,5 +44,4 @@ urlpatterns = [
         name="unanswered_status",
     ),
     path("manage/demo-links/", staff(views.demo_links), name="demo_links"),
-    path("manage/quake-check/", staff(views.quake_check), name="quake_check"),
 ]

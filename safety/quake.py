@@ -1,54 +1,76 @@
-"""地震情報の取得と自動発報の判定（P2P地震情報 JSON API v2 を想定）。
-※ 外部APIの仕様変更に備え、本番投入前に公式ドキュメントで項目名と震度値の対応を確認してください。
-（第三者の解説の中には、震度値(45/50/55/60/65)と階級の対応を本ファイルと異なって記載しているものがある）
-訓練・試験の電文が混ざらないかも、あわせて確認すること。
-使用する項目: code(551=地震情報) / id / time / issue.type / earthquake.maxScale /
-               points[].pref / points[].scale
-"""
-import json
-import urllib.request
+"""P2P地震情報 JSON API v2 の地震情報を判定する補助関数。"""
+
 from datetime import datetime
 from zoneinfo import ZoneInfo
+
 from django.utils import timezone
-API_URL = "https://api.p2pquake.net/v2/history?codes=551&limit=10"
+
+
+# P2P地震情報 JSON API v2 WebSocket API
+WS_URL = "wss://api.p2pquake.net/v2/ws"
 JST = ZoneInfo("Asia/Tokyo")
-SCALE_LABELS = {10: "1", 20: "2", 30: "3", 40: "4", 45: "5弱", 50: "5強",
-                55: "6弱", 60: "6強", 70: "7"}
+
+SCALE_LABELS = {
+    10: "1",
+    20: "2",
+    30: "3",
+    40: "4",
+    45: "5弱",
+    46: "5弱以上（推定）",
+    50: "5強",
+    55: "6弱",
+    60: "6強",
+    70: "7",
+}
+
+
 def scale_label(scale: int) -> str:
-    return "震度" + SCALE_LABELS.get(scale, str(scale))
-def fetch_events(timeout: int = 10) -> list[dict]:
-    with urllib.request.urlopen(API_URL, timeout=timeout) as res:
-        return json.load(res)
+    """P2P地震情報の震度値を表示用文字列に変換する。"""
+    return "震度" + SCALE_LABELS.get(int(scale), str(scale))
+
+
 def event_time(event: dict):
-    """イベントの発表時刻（日本時間）。読み取れなければ None。"""
-    try:
-        return datetime.strptime(event["time"], "%Y/%m/%d %H:%M:%S.%f").replace(tzinfo=JST)
-    except (KeyError, ValueError):
-        return None
-def max_scale_in_region(event: dict, region: str) -> int:
-    scales = [p.get("scale", 0) for p in event.get("points", []) if p.get("pref") == region]
-    return max(scales, default=0)
-def pick_trigger_event(events, setting, *, max_age_minutes=30, now=None):
-    """条件を満たす最大のイベントを返す（なければ None）。
-    - 
-    - 
-新規イベント（setting.last_event_id より新しいもの）だけを対象にする
-古すぎるイベント（max_age_minutes 超）は無視する → 有効化直後に過去の地震で誤発報しない
+    """earthquake.time（地震の発生時刻）を日本時間のdatetimeで返す。
+
+    最上位の time は情報の受信日時なので使用しない。
+    発生時刻を解釈できない場合は None を返す。
     """
-    now = now or timezone.now()
-    new_events = []
-    for ev in events:                                  # APIは新しい順
-        if ev.get("id") == setting.last_event_id:
-            break
-        new_events.append(ev)
-    best = None
-    for ev in new_events:
-        if ev.get("code") != 551:
+    value = (event.get("earthquake") or {}).get("time")
+    if not isinstance(value, str) or not value.strip():
+        return None
+
+    for fmt in ("%Y/%m/%d %H:%M:%S.%f", "%Y/%m/%d %H:%M:%S"):
+        try:
+            return datetime.strptime(value, fmt).replace(tzinfo=JST)
+        except ValueError:
+            pass
+
+    return None
+
+
+def event_key(event: dict) -> str | None:
+    """同じ地震の続報を同一視するためのキー。
+
+    P2Pの id は「情報」ごとのIDであり、同じ地震の続報では別IDに
+    なることがある。そのため地震そのものの発生時刻をキーにする。
+    """
+    occurred_at = event_time(event)
+    if occurred_at is None:
+        return None
+    return occurred_at.strftime("%Y%m%d%H%M%S")
+
+
+def max_scale_in_region(event: dict, region: str) -> int:
+    """指定都道府県内の観測点の最大震度を返す。"""
+    points = event.get("points") or []
+    scales = []
+
+    for point in points:
+        if point.get("pref") != region:
             continue
-        t = event_time(ev)
-        if t is None or (now - t).total_seconds() > max_age_minutes * 60:
+        try:
+            scales.append(int(float(point.get("scale", 0))))
+        except (TypeError, ValueError):
             continue
-        scale = max_scale_in_region(ev, setting.region)
-        if scale >= setting.min_scale and (best is None or scale > best[0]):
-            best = (scale, ev)
-    return best
+
+    return max(scales, default=0)

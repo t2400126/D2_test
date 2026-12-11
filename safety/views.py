@@ -8,7 +8,6 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views import generic
-from django.views.decorators.http import require_POST
 
 from .forms import AnswerForm, AutoAlertForm, IssueAlertForm
 from .guidance import COMMON_NOTE, build_guidance
@@ -29,7 +28,6 @@ from .services import (
     elapsed_minutes,
     elapsed_text,
     log_operation,
-    run_quake_check,
     send_to_recipients,
     target_employees,
     verify_token,
@@ -213,19 +211,35 @@ class _AnsweredRecipientView(generic.DetailView):
     context_object_name = "recipient"
 
     def get_object(self, queryset=None):
-        recipient, _ = _resolve(self.kwargs["token"])
+        recipient, expired = _resolve(self.kwargs["token"])
+
+        # トークンの有効期限切れ状態を保持
+        self.token_expired = expired
+
         return recipient
 
     def get(self, request, *args, **kwargs):
         self.object = self.get_object()
 
+        # 有効期限切れなら、回答済みかどうかに関係なく期限切れ画面を表示
+        if self.token_expired:
+            return render(
+                request,
+                "safety/expired.html",
+                {"recipient": self.object},
+                status=410,
+            )
+
+        # 未回答なら回答画面へ移動
         if not self.object.is_answered:
             return redirect(
                 "safety:answer",
-                token=self.object.token,
+                token=self.kwargs["token"],
             )
 
-        return super().get(request, *args, **kwargs)
+        # 有効期限内かつ回答済みなら通常画面を表示
+        context = self.get_context_data()
+        return self.render_to_response(context)
 
 
 class DoneView(_AnsweredRecipientView):
@@ -665,36 +679,6 @@ def issue_alert(request):
     ctx.update(_refresh_context(request))
 
     return render(request, "safety/issue.html", ctx)
-
-
-@require_POST
-def quake_check(request):
-    """地震情報を確認し、必要なら発報する。"""
-
-    result = run_quake_check(user=request.user)
-
-    log_operation(
-        request.user,
-        "地震情報を確認",
-        result["message"],
-    )
-
-    if result["status"] == "alerted":
-        messages.success(request, result["message"])
-
-        return redirect(
-            f"{reverse('safety:dashboard')}?alert={result['alert'].pk}"
-        )
-
-    show = (
-        messages.error
-        if result["status"] == "error"
-        else messages.info
-    )
-
-    show(request, result["message"])
-
-    return redirect("safety:issue")
 
 
 def _unanswered_queryset(request, alert):
