@@ -116,6 +116,38 @@ class Alert(models.Model):
         return timezone.now() >= self.expires_at
 
 
+class AutoAlertEvent(models.Model):
+    """自動発報済みの地震。続報による同一地震の重複発報を防ぐ。"""
+
+    event_key = models.CharField(
+        "地震イベントキー",
+        max_length=32,
+        unique=True,
+    )
+    p2p_id = models.CharField(
+        "P2P情報ID",
+        max_length=100,
+        blank=True,
+    )
+    earthquake_time = models.DateTimeField("地震発生日時")
+    alert = models.OneToOneField(
+        Alert,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="auto_alert_event",
+        verbose_name="自動発報",
+    )
+    created_at = models.DateTimeField("記録日時", auto_now_add=True)
+
+    class Meta:
+        verbose_name = verbose_name_plural = "自動発報済み地震"
+        ordering = ["-earthquake_time"]
+
+    def __str__(self):
+        return self.earthquake_time.strftime("%Y/%m/%d %H:%M:%S")
+
+
 class AlertRecipient(models.Model):
     """発報先の社員と回答内容。"""
 
@@ -322,12 +354,6 @@ class AutoAlertSetting(models.Model):
         "震度",
         choices=Scale.choices,
         default=Scale.S4,
-    )
-
-    last_event_id = models.CharField(
-        "最後に処理したイベントID",
-        max_length=100,
-        blank=True,
     )
 
     class Meta:

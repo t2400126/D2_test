@@ -8,6 +8,7 @@ from django.utils import timezone
 from .models import (
     Alert,
     AlertRecipient,
+    AutoAlertEvent,
     AutoAlertSetting,
     Department,
     Employee,
@@ -230,7 +231,6 @@ class AutoAlertSettingAdmin(admin.ModelAdmin):
         "region",
         "min_scale",
         "enabled",
-        "last_event_id",
     )
 
 
@@ -273,3 +273,16 @@ class OperationLogAdmin(admin.ModelAdmin):
 
     def has_change_permission(self, request, obj=None):
         return False
+
+
+@admin.register(AutoAlertEvent)
+class AutoAlertEventAdmin(ReadOnlyAdmin):
+    """自動発報済み地震の記録。重複防止のため削除不可。"""
+
+    list_display = (
+        "earthquake_time",
+        "event_key",
+        "p2p_id",
+        "alert",
+    )
+    search_fields = ("event_key", "p2p_id")
