@@ -1,159 +1,435 @@
-```django
+
 {% extends "safety/admin_base.html" %}
 
 {% block title %}ダッシュボード{% endblock %}
 
 {% block content %}
 
-<h1>ダッシュボード</h1>
+<style>
+.dashboard {
+    max-width: 1200px;
+    margin: 0 auto;
+    color: #263445;
+}
 
-{% if not alert %}
+.dashboard h1 {
+    margin-bottom: 24px;
+    font-size: 28px;
+}
 
-    <p>
-        まだ発報がありません。
-        発報画面から安否確認を開始できます。
-    </p>
+.dashboard h2 {
+    margin: 30px 0 16px;
+    font-size: 20px;
+    border-bottom: 2px solid #e5eaf0;
+    padding-bottom: 10px;
+}
 
-{% else %}
+.alert-card {
+    background: #fff8e8;
+    border: 1px solid #f2d69b;
+    border-left: 5px solid #e5a52c;
+    border-radius: 10px;
+    padding: 20px;
+    margin-bottom: 24px;
+}
 
-    <p>
-        発報: {{ alert.created_at|date:"Y/n/j H:i" }}
-        （{{ alert.get_trigger_display }}・{{ alert.get_kind_display }}）
-        {{ alert.reason }}
-        有効期限: {{ alert.expires_at|date:"n/j H:i" }}
-    </p>
+.alert-card p {
+    margin: 7px 0;
+}
 
-    {% include "safety/filter.html" %}
+.empty-card {
+    background: #f1f5f9;
+    border-radius: 10px;
+    padding: 24px;
+    text-align: center;
+    color: #526174;
+}
 
-    {% include "safety/refresh.html" %}
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 14px;
+    margin: 20px 0;
+}
 
-    <p>
-        「更新」を押すと、遅れて届いた回答や、
-        回答の変更（再回答）も含めて最新の内容で集計し直します。
-    </p>
+.stat-card {
+    background: white;
+    border: 1px solid #e1e7ef;
+    border-radius: 10px;
+    padding: 18px;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.04);
+}
 
-    <h2>回答状況</h2>
+.stat-label {
+    color: #64748b;
+    font-size: 14px;
+    margin-bottom: 8px;
+}
 
-    <p>回答率: {{ s.rate }}%</p>
-    <p>{{ s.answered }} / {{ s.total }}名</p>
+.stat-number {
+    font-size: 27px;
+    font-weight: bold;
+}
 
-    <p>無事: {{ s.ok }}名</p>
-    <p>軽傷: {{ s.minor }}名</p>
-    <p>重傷（要救助）: {{ s.severe }}名</p>
-    <p>家族被害あり: {{ s.family_damaged }}名</p>
-    <p>未回答: {{ s.unanswered }}名</p>
+.rate-card {
+    background: #eaf3ff;
+    border: 1px solid #c9def8;
+}
 
-    <p>
-        <a href="{% url 'safety:responses' %}?alert={{ alert.pk }}">
-            一覧を見る
+.rate-card .stat-number {
+    color: #2563a6;
+}
+
+.ok-card {
+    border-top: 4px solid #22a06b;
+}
+
+.minor-card {
+    border-top: 4px solid #e5a52c;
+}
+
+.severe-card {
+    border-top: 4px solid #dc5555;
+}
+
+.family-card {
+    border-top: 4px solid #8b72c9;
+}
+
+.unanswered-card {
+    border-top: 4px solid #94a3b8;
+}
+
+.section-card {
+    background: white;
+    border: 1px solid #e1e7ef;
+    border-radius: 10px;
+    padding: 20px;
+    margin-bottom: 20px;
+}
+
+.priority-item {
+    background: #fff;
+    border: 1px solid #e1e7ef;
+    border-left: 5px solid #e5a52c;
+    border-radius: 8px;
+    padding: 16px;
+    margin-bottom: 12px;
+}
+
+.priority-item p {
+    margin: 8px 0;
+}
+
+.priority-name {
+    font-size: 18px;
+    font-weight: bold;
+}
+
+.priority-reason {
+    background: #f8fafc;
+    border-radius: 6px;
+    padding: 12px;
+    margin-top: 12px;
+}
+
+.dashboard-table-wrap {
+    overflow-x: auto;
+}
+
+.dashboard table {
+    width: 100%;
+    border-collapse: collapse;
+    background: white;
+}
+
+.dashboard th,
+.dashboard td {
+    padding: 12px;
+    border-bottom: 1px solid #e5eaf0;
+    text-align: center;
+    white-space: nowrap;
+}
+
+.dashboard th {
+    background: #f1f5f9;
+    font-weight: bold;
+}
+
+.dashboard tbody tr:hover {
+    background: #f8fafc;
+}
+
+.dashboard-link {
+    display: inline-block;
+    background: #2563a6;
+    color: white;
+    text-decoration: none;
+    padding: 10px 18px;
+    border-radius: 6px;
+    margin-top: 12px;
+}
+
+.dashboard-link:hover {
+    background: #194c80;
+}
+
+.priority-counts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin: 14px 0;
+}
+
+.priority-counts span {
+    background: #f1f5f9;
+    padding: 8px 14px;
+    border-radius: 6px;
+    font-weight: bold;
+}
+
+@media (max-width: 600px) {
+    .dashboard h1 {
+        font-size: 23px;
+    }
+
+    .section-card {
+        padding: 14px;
+    }
+
+    .stats-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+</style>
+
+<div class="dashboard">
+
+    <h1>ダッシュボード</h1>
+
+    {% if not alert %}
+
+        <div class="empty-card">
+            <h2>現在、発報はありません</h2>
+            <p>発報画面から安否確認を開始できます。</p>
+        </div>
+
+    {% else %}
+
+        <!-- 発報情報 -->
+        <div class="alert-card">
+            <h2 style="margin-top: 0; border: none;">発報情報</h2>
+
+            <p>
+                <strong>発報日時：</strong>
+                {{ alert.created_at|date:"Y/n/j H:i" }}
+            </p>
+
+            <p>
+                <strong>発報内容：</strong>
+                {{ alert.get_trigger_display }}・{{ alert.get_kind_display }}
+            </p>
+
+            <p>
+                <strong>理由：</strong>
+                {{ alert.reason }}
+            </p>
+
+            <p>
+                <strong>有効期限：</strong>
+                {{ alert.expires_at|date:"n/j H:i" }}
+            </p>
+        </div>
+
+        <!-- フィルター・更新 -->
+        <div class="section-card">
+            {% include "safety/filter.html" %}
+
+            {# {% include "safety/refresh.html" %} #}
+
+            <p>
+                「更新」を押すと、遅れて届いた回答や、
+                回答の変更（再回答）も含めて最新の内容で集計し直します。
+            </p>
+        </div>
+
+        <!-- 回答状況 -->
+        <h2>回答状況</h2>
+
+        <div class="stats-grid">
+
+            <div class="stat-card rate-card">
+                <div class="stat-label">回答率</div>
+                <div class="stat-number">{{ s.rate }}%</div>
+                <p>{{ s.answered }} / {{ s.total }}名</p>
+            </div>
+
+            <div class="stat-card ok-card">
+                <div class="stat-label">無事</div>
+                <div class="stat-number">{{ s.ok }}</div>
+                <p>名</p>
+            </div>
+
+            <div class="stat-card minor-card">
+                <div class="stat-label">軽傷</div>
+                <div class="stat-number">{{ s.minor }}</div>
+                <p>名</p>
+            </div>
+
+            <div class="stat-card severe-card">
+                <div class="stat-label">重傷（要救助）</div>
+                <div class="stat-number">{{ s.severe }}</div>
+                <p>名</p>
+            </div>
+
+            <div class="stat-card family-card">
+                <div class="stat-label">家族被害あり</div>
+                <div class="stat-number">{{ s.family_damaged }}</div>
+                <p>名</p>
+            </div>
+
+            <div class="stat-card unanswered-card">
+                <div class="stat-label">未回答</div>
+                <div class="stat-number">{{ s.unanswered }}</div>
+                <p>名</p>
+            </div>
+
+        </div>
+
+        <a class="dashboard-link"
+           href="{% url 'safety:responses' %}?alert={{ alert.pk }}">
+            回答一覧を見る
         </a>
-    </p>
 
-    <h2>本人安否の内訳（全{{ s.total }}名）</h2>
+        <!-- 本人安否の内訳 -->
+        <h2>本人安否の内訳（全{{ s.total }}名）</h2>
 
-    {% for b in bars %}
-        <p>
-            {{ b.label }}: {{ b.count }}
-        </p>
-    {% endfor %}
-
-    <h2>優先対応者（{{ p_total }}件）</h2>
-
-    <p>
-        名前をクリックすると、判定の理由が表示されます。
-    </p>
-
-    <p>
-        高・中 ({{ p_total }})
-        高のみ ({{ p_counts.high }})
-        中のみ ({{ p_counts.mid }})
-    </p>
-
-    {% for r in priority %}
-
-        <div class="priority-item">
-
-            {% include "safety/badge.html" %}
-
-            <p>{{ r.name }}</p>
-
-            <p>
-                {{ r.department }} / {{ r.site }}
-                本人: {{ r.condition }}
-                家族: {{ r.family }}
-            </p>
-
-            <p>
-                <strong>判定理由</strong>
-                （{{ r.source_label }}
-                {% if r.judged_at %}
-                    {{ r.judged_at }}
-                {% endif %}）
-            </p>
-
-            <p>{{ r.reason }}</p>
-
-            {% if r.comment %}
+        <div class="section-card">
+            {% for b in bars %}
                 <p>
-                    コメント: 「{{ r.comment }}」
+                    <strong>{{ b.label }}</strong>：
+                    {{ b.count }}名
                 </p>
+            {% endfor %}
+        </div>
+
+        <!-- 優先対応者 -->
+        <h2>優先対応者（{{ p_total }}件）</h2>
+
+        <div class="section-card">
+
+            <p>名前をクリックすると、判定の理由が表示されます。</p>
+
+            <div class="priority-counts">
+                <span>高・中：{{ p_total }}件</span>
+                <span>高のみ：{{ p_counts.high }}件</span>
+                <span>中のみ：{{ p_counts.mid }}件</span>
+            </div>
+
+            {% for r in priority %}
+
+                <div class="priority-item">
+
+                    {% include "safety/badge.html" %}
+
+                    <p class="priority-name">{{ r.name }}</p>
+
+                    <p>
+                        <strong>部署：</strong>{{ r.department }}
+                        ／
+                        <strong>拠点：</strong>{{ r.site }}
+                    </p>
+
+                    <p>
+                        <strong>本人：</strong>{{ r.condition }}
+                        ／
+                        <strong>家族：</strong>{{ r.family }}
+                    </p>
+
+                    <div class="priority-reason">
+                        <strong>判定理由</strong>
+
+                        <p>
+                            {{ r.source_label }}
+                            {% if r.judged_at %}
+                                （{{ r.judged_at }}）
+                            {% endif %}
+                        </p>
+
+                        <p>{{ r.reason }}</p>
+
+                        {% if r.comment %}
+                            <p>
+                                <strong>コメント：</strong>
+                                「{{ r.comment }}」
+                            </p>
+                        {% endif %}
+                    </div>
+
+                </div>
+
+            {% empty %}
+
+                <p>優先対応者はいません。</p>
+
+            {% endfor %}
+
+            {% if p_total %}
+                <a class="dashboard-link"
+                   href="{% url 'safety:responses' %}?alert={{ alert.pk }}&priority=1">
+                    優先対応者をすべて見る
+                </a>
             {% endif %}
 
         </div>
 
-    {% empty %}
+        <!-- 部署別集計 -->
+        <h2>部署別の集計</h2>
 
-        <p>優先対応者はいません。</p>
+        <div class="section-card">
 
-    {% endfor %}
+            {% if by_dept %}
 
-    {% if p_total %}
-        <p>
-            <a href="{% url 'safety:responses' %}?alert={{ alert.pk }}&priority=1">
-                すべて見る
-            </a>
-        </p>
-    {% endif %}
+                <div class="dashboard-table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>部署</th>
+                                <th>対象</th>
+                                <th>回答率</th>
+                                <th>無事</th>
+                                <th>軽傷</th>
+                                <th>重傷</th>
+                                <th>未回答</th>
+                            </tr>
+                        </thead>
 
-    <h2>部署別の集計</h2>
+                        <tbody>
+                            {% for d in by_dept %}
+                                <tr>
+                                    <td>{{ d.employee__department__name }}</td>
+                                    <td>{{ d.total }}</td>
+                                    <td>{{ d.rate }}%</td>
+                                    <td>{{ d.ok }}</td>
+                                    <td>{{ d.minor }}</td>
+                                    <td>{{ d.severe }}</td>
+                                    <td>{{ d.unanswered }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
 
-    {% if by_dept %}
+            {% else %}
 
-        <table class="table">
-            <thead>
-                <tr>
-                    <th>部署</th>
-                    <th>対象</th>
-                    <th>回答率</th>
-                    <th>無事</th>
-                    <th>軽傷</th>
-                    <th>重傷</th>
-                    <th>未回答</th>
-                </tr>
-            </thead>
+                <p>部署別の集計データはありません。</p>
 
-            <tbody>
-                {% for d in by_dept %}
-                    <tr>
-                        <td>{{ d.employee__department__name }}</td>
-                        <td>{{ d.total }}</td>
-                        <td>{{ d.rate }}%</td>
-                        <td>{{ d.ok }}</td>
-                        <td>{{ d.minor }}</td>
-                        <td>{{ d.severe }}</td>
-                        <td>{{ d.unanswered }}</td>
-                    </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+            {% endif %}
 
-    {% else %}
-
-        <p>部署別の集計データはありません。</p>
+        </div>
 
     {% endif %}
 
-{% endif %}
+</div>
 
 {% endblock %}
-```
