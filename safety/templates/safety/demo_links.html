@@ -1,9 +1,36 @@
-
 {% extends "safety/admin_base.html" %}
 
 {% block title %}送信履歴・デモ用リンク{% endblock %}
 
 {% block content %}
+
+<style>
+    .demo-links-table-wrap {
+        overflow-x: auto;
+    }
+
+    .demo-links-table th,
+    .demo-links-table td.col-nowrap {
+        white-space: nowrap;
+        vertical-align: top;
+    }
+
+    .demo-links-table td.col-send {
+        white-space: nowrap;
+        vertical-align: top;
+        line-height: 1.5;
+    }
+
+    .demo-links-table td.col-message {
+        min-width: 320px;
+        overflow-wrap: anywhere;
+        vertical-align: top;
+    }
+
+    .demo-links-table td.col-message p {
+        margin: 6px 0 0;
+    }
+</style>
 
 <h1>送信履歴・デモ用リンク</h1>
 
@@ -27,82 +54,84 @@
     {% include "safety/filter.html" %}
     {% include "safety/refresh.html" %}
 
-    <table class="table">
-        <thead>
-            <tr>
-                <th>社員ID</th>
-                <th>氏名</th>
-                <th>部署</th>
-                <th>拠点</th>
-                <th>状況</th>
-                <th>送信</th>
-                <th>回答画面（専用URL）</th>
-                <th>送信メッセージ</th>
-            </tr>
-        </thead>
-
-        <tbody>
-            {% for r in rows %}
+    <div class="demo-links-table-wrap">
+        <table class="table demo-links-table">
+            <thead>
                 <tr>
-                    <td>{{ r.employee.employee_id }}</td>
-                    <td>{{ r.employee.name }}</td>
-                    <td>{{ r.employee.department }}</td>
-                    <td>{{ r.employee.site }}</td>
+                    <th>社員ID</th>
+                    <th>氏名</th>
+                    <th>部署</th>
+                    <th>拠点</th>
+                    <th>状況</th>
+                    <th>送信</th>
+                    <th>回答画面（専用URL）</th>
+                    <th>送信メッセージ</th>
+                </tr>
+            </thead>
 
-                    <td>
-                        {% if r.is_answered %}
-                            回答済み（{{ r.get_condition_display }}）
-                        {% else %}
-                            未回答
-                        {% endif %}
-                    </td>
+            <tbody>
+                {% for r in rows %}
+                    <tr>
+                        <td class="col-nowrap">{{ r.employee.employee_id }}</td>
+                        <td class="col-nowrap">{{ r.employee.name }}</td>
+                        <td class="col-nowrap">{{ r.employee.department }}</td>
+                        <td class="col-nowrap">{{ r.employee.site }}</td>
 
-                    <td>
-                        {% if r.last_message %}
-                            {{ r.send_count }}回
-                            <br>
-                            {{ r.last_message.created_at|date:"n/j H:i" }}
-                            <br>
-                            {% if r.last_message.delivered %}
-                                実送信
+                        <td class="col-nowrap">
+                            {% if r.is_answered %}
+                                回答済み（{{ r.get_condition_display }}）
                             {% else %}
-                                疑似送信
+                                未回答
                             {% endif %}
-                        {% else %}
-                            未送信
-                        {% endif %}
-                    </td>
+                        </td>
 
-                    <td>
-                        {% if r.token %}
-                            <a href="{% url 'safety:answer' token=r.token %}"
-                               target="_blank">
-                                回答画面を開く
-                            </a>
-                        {% else %}
-                            –
-                        {% endif %}
-                    </td>
+                        <td class="col-send">
+                            {% if r.last_message %}
+                                {{ r.send_count }}回
+                                <br>
+                                {{ r.last_message.created_at|date:"n/j H:i" }}
+                                <br>
+                                {% if r.last_message.delivered %}
+                                    実送信
+                                {% else %}
+                                    疑似送信
+                                {% endif %}
+                            {% else %}
+                                未送信
+                            {% endif %}
+                        </td>
 
-                    <td>
-                        {% if r.last_message %}
-                            <strong>
-                                {{ r.last_message.get_kind_display }}の本文
-                            </strong>
-                            <p>{{ r.last_message.body|linebreaksbr }}</p>
-                        {% else %}
-                            –
-                        {% endif %}
-                    </td>
-                </tr>
+                        <td class="col-nowrap">
+                            {% if r.token %}
+                                <a href="{% url 'safety:answer' token=r.token %}"
+                                   target="_blank">
+                                    回答画面を開く
+                                </a>
+                            {% else %}
+                                –
+                            {% endif %}
+                        </td>
 
-            {% empty %}
-                <tr>
-                    <td colspan="8">対象者がいません。</td>
-                </tr>
-            {% endfor %}
-        </tbody>
-    </table>
+                        <td class="col-message">
+                            {% if r.last_message %}
+                                <strong>
+                                    {{ r.last_message.get_kind_display }}の本文
+                                </strong>
+                                <p>{{ r.last_message.body|linebreaksbr }}</p>
+                            {% else %}
+                                –
+                            {% endif %}
+                        </td>
+                    </tr>
+
+                {% empty %}
+                    <tr>
+                        <td colspan="8">対象者がいません。</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
 
 {% endif %}
 
