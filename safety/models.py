@@ -163,6 +163,7 @@ class AlertRecipient(models.Model):
     class Location(models.TextChoices):
         HOME = "home", "自宅"
         SHELTER = "shelter", "避難所"
+        COMPANY = "company", "会社"
         OTHER = "other", "その他"
 
     class Attendance(models.TextChoices):
