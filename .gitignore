@@ -10,3 +10,7 @@ db.sqlite3
 
 #　APIキーなどの機密情報
 .env
+
+# AI学習関連ファイル
+ai_training/
+
