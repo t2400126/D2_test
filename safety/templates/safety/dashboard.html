@@ -124,6 +124,12 @@
 .priority-name {
     font-size: 18px;
     font-weight: bold;
+    cursor: pointer;
+    color: #2563a6;
+}
+
+.priority-name:hover {
+    text-decoration: underline;
 }
 
 .priority-reason {
@@ -174,6 +180,27 @@
     background: #194c80;
 }
 
+.dashboard-button {
+    display: inline-block;
+    background: #2563a6;
+    color: white;
+    border: none;
+    padding: 10px 18px;
+    border-radius: 6px;
+    margin-top: 12px;
+    cursor: pointer;
+    font-size: 15px;
+}
+
+.dashboard-button:hover {
+    background: #194c80;
+}
+
+.dashboard-button:disabled {
+    background: #94a3b8;
+    cursor: not-allowed;
+}
+
 .priority-counts {
     display: flex;
     flex-wrap: wrap;
@@ -186,6 +213,23 @@
     padding: 8px 14px;
     border-radius: 6px;
     font-weight: bold;
+}
+
+.ai-status {
+    margin-top: 12px;
+}
+
+.ai-results {
+    margin-top: 12px;
+}
+
+.ai-result-item {
+    border-bottom: 1px solid #e5eaf0;
+    padding: 10px 0;
+}
+
+.ai-result-item:last-child {
+    border-bottom: none;
 }
 
 @media (max-width: 600px) {
@@ -245,7 +289,7 @@
         <div class="section-card">
             {% include "safety/filter.html" %}
 
-            {# {% include "safety/refresh.html" %} #}
+            {% include "safety/refresh.html" %}
 
             <p>
                 「更新」を押すと、遅れて届いた回答や、
@@ -320,6 +364,44 @@
 
             <p>名前をクリックすると、判定の理由が表示されます。</p>
 
+            <!-- 一括AI判定ボタン -->
+            <form id="ai-judge-form"
+                  method="post"
+                  action="{% url 'safety:ai_judge_all' %}"
+                  data-status-url="{% url 'safety:ai_judge_status' %}">
+                {% csrf_token %}
+
+                <input type="hidden"
+                       name="alert_id"
+                       value="{{ alert.pk }}">
+
+                <button type="submit"
+                        id="ai-judge-button"
+                        class="dashboard-button">
+                    AI判定
+                </button>
+            </form>
+
+            <!-- AI判定状況 -->
+            <div id="ai-judge-status"
+                 class="ai-status"
+                 style="display: none;">
+
+                <p id="ai-judge-message"></p>
+                <p id="ai-judge-detail"></p>
+
+            </div>
+
+            <!-- AI判定結果 -->
+            <div id="ai-judge-results"
+                 class="ai-results"
+                 style="display: none;">
+
+                <h3>AI判定結果</h3>
+                <div id="ai-judge-result-list"></div>
+
+            </div>
+
             <div class="priority-counts">
                 <span>高・中：{{ p_total }}件</span>
                 <span>高のみ：{{ p_counts.high }}件</span>
@@ -332,39 +414,40 @@
 
                     {% include "safety/badge.html" %}
 
-                    <p class="priority-name">{{ r.name }}</p>
+                    <details>
+                        <summary class="priority-name">
+                            {{ r.name }}
+                        </summary>
 
-                    <p>
-                        <strong>部署：</strong>{{ r.department }}
-                        ／
-                        <strong>拠点：</strong>{{ r.site }}
-                    </p>
+                        <div class="priority-reason">
 
-                    <p>
-                        <strong>本人：</strong>{{ r.condition }}
-                        ／
-                        <strong>家族：</strong>{{ r.family }}
-                    </p>
+                            <strong>判定理由</strong>
 
-                    <div class="priority-reason">
-                        <strong>判定理由</strong>
-
-                        <p>
-                            {{ r.source_label }}
-                            {% if r.judged_at %}
-                                （{{ r.judged_at }}）
-                            {% endif %}
-                        </p>
-
-                        <p>{{ r.reason }}</p>
-
-                        {% if r.comment %}
                             <p>
-                                <strong>コメント：</strong>
-                                「{{ r.comment }}」
+                                判定方法：{{ r.source_label }}
+                                {% if r.judged_at %}
+                                    （{{ r.judged_at }}）
+                                {% endif %}
                             </p>
-                        {% endif %}
-                    </div>
+
+                            <p>{{ r.reason }}</p>
+
+                            {% if r.comment %}
+                                <p>
+                                    コメント：「{{ r.comment }}」
+                                </p>
+                            {% endif %}
+
+                        </div>
+                    </details>
+
+                    <p>
+                        部署：{{ r.department }} ／ 拠点：{{ r.site }}
+                    </p>
+
+                    <p>
+                        本人：{{ r.condition }} ／ 家族：{{ r.family }}
+                    </p>
 
                 </div>
 
@@ -431,5 +514,181 @@
     {% endif %}
 
 </div>
+
+{% if alert %}
+<script>
+(function () {
+    const form = document.getElementById("ai-judge-form");
+    const button = document.getElementById("ai-judge-button");
+    const statusArea = document.getElementById("ai-judge-status");
+    const message = document.getElementById("ai-judge-message");
+    const detail = document.getElementById("ai-judge-detail");
+    const resultsArea = document.getElementById("ai-judge-results");
+    const resultList = document.getElementById("ai-judge-result-list");
+
+    if (!form) return;
+
+    const statusUrl = form.dataset.statusUrl;
+    const csrfToken = form.querySelector(
+        'input[name="csrfmiddlewaretoken"]'
+    ).value;
+
+    let pollingTimer = null;
+
+    function showResults(items) {
+        resultList.innerHTML = "";
+
+        if (!items || items.length === 0) {
+            resultsArea.style.display = "none";
+            return;
+        }
+
+        const labels = {
+            low: "低",
+            mid: "中",
+            high: "高"
+        };
+
+        items.forEach(function (item) {
+            const div = document.createElement("div");
+            div.className = "ai-result-item";
+
+            const name = document.createElement("strong");
+            name.textContent = item.name;
+
+            const change = document.createElement("p");
+            change.textContent =
+                "緊急度：" +
+                (labels[item.from] || item.from) +
+                " → " +
+                (labels[item.to] || item.to);
+
+            const reason = document.createElement("p");
+            reason.textContent = "判定理由：" + (item.reason || "");
+
+            div.appendChild(name);
+            div.appendChild(change);
+            div.appendChild(reason);
+
+            resultList.appendChild(div);
+        });
+
+        resultsArea.style.display = "block";
+    }
+
+    function pollStatus(jobId) {
+        const url = new URL(statusUrl, window.location.origin);
+        url.searchParams.set("alert_id", "{{ alert.pk }}");
+        url.searchParams.set("job_id", jobId);
+
+        fetch(url, {
+            method: "GET",
+            headers: {
+                "X-Requested-With": "XMLHttpRequest"
+            }
+        })
+        .then(function (response) {
+            if (!response.ok) {
+                throw new Error("判定状況を取得できませんでした。");
+            }
+            return response.json();
+        })
+        .then(function (data) {
+            if (data.status === "waiting" ||
+                data.status === "running") {
+
+                message.textContent = "AI判定中です...";
+                detail.textContent = "";
+
+                pollingTimer = setTimeout(function () {
+                    pollStatus(jobId);
+                }, 1500);
+
+                return;
+            }
+
+            if (data.status === "failed") {
+                message.textContent = "AI判定に失敗しました。";
+                detail.textContent = data.error_message || "";
+                button.disabled = false;
+                button.textContent = "再度AI判定";
+                return;
+            }
+
+            if (data.status === "completed") {
+                message.textContent = "AI判定が完了しました。";
+
+                detail.textContent =
+                    "緊急度上昇：" + data.raised_count + "名 ／ " +
+                    "判定失敗：" + data.failed_count + "名 ／ " +
+                    "対象外：" + data.skipped_count + "名";
+
+                showResults(data.result);
+
+                button.disabled = false;
+                button.textContent = "再度AI判定";
+            }
+        })
+        .catch(function (error) {
+            message.textContent = "判定状況の取得に失敗しました。";
+            detail.textContent = error.message;
+
+            button.disabled = false;
+            button.textContent = "再度AI判定";
+        });
+    }
+
+    form.addEventListener("submit", function (event) {
+        event.preventDefault();
+
+        if (pollingTimer) {
+            clearTimeout(pollingTimer);
+        }
+
+        button.disabled = true;
+        button.textContent = "判定中...";
+
+        statusArea.style.display = "block";
+        resultsArea.style.display = "none";
+
+        message.textContent = "AI判定を開始しています...";
+        detail.textContent = "";
+
+        const formData = new FormData(form);
+
+        fetch(form.action, {
+            method: "POST",
+            headers: {
+                "X-Requested-With": "XMLHttpRequest",
+                "X-CSRFToken": csrfToken
+            },
+            body: formData
+        })
+        .then(function (response) {
+            if (!response.ok) {
+                throw new Error("AI判定を開始できませんでした。");
+            }
+            return response.json();
+        })
+        .then(function (data) {
+            if (!data.job_id) {
+                throw new Error(
+                    data.message || "判定ジョブを取得できませんでした。"
+                );
+            }
+
+            pollStatus(data.job_id);
+        })
+        .catch(function (error) {
+            message.textContent = "AI判定を開始できませんでした。";
+            detail.textContent = error.message;
+
+            button.disabled = false;
+            button.textContent = "AI判定";
+        });
+    });
+})();
+</script>
+{% endif %}
 
 {% endblock %}

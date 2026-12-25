@@ -260,6 +260,12 @@ class AlertRecipient(models.Model):
         blank=True,
     )
 
+    ai_judged_answer = models.JSONField(
+        "AI判定時の回答内容",
+        default=dict,
+        blank=True,
+    )
+
     class Meta:
         verbose_name = verbose_name_plural = "発報先・回答"
 
@@ -370,6 +376,90 @@ class AutoAlertSetting(models.Model):
     def load(cls):
         obj, _ = cls.objects.get_or_create(pk=1)
         return obj
+
+
+class AIJudgmentJob(models.Model):
+    """一括AI判定の実行状況と結果。"""
+
+    class Status(models.TextChoices):
+        WAITING = "waiting", "待機中"
+        RUNNING = "running", "実行中"
+        COMPLETED = "completed", "完了"
+        FAILED = "failed", "失敗"
+
+    alert = models.ForeignKey(
+        Alert,
+        on_delete=models.CASCADE,
+        related_name="ai_judgment_jobs",
+        verbose_name="対象発報",
+    )
+
+    status = models.CharField(
+        "処理状態",
+        max_length=10,
+        choices=Status.choices,
+        default=Status.WAITING,
+    )
+
+    total_count = models.PositiveIntegerField(
+        "判定対象人数",
+        default=0,
+    )
+
+    processed_count = models.PositiveIntegerField(
+        "処理済み人数",
+        default=0,
+    )
+
+    raised_count = models.PositiveIntegerField(
+        "緊急度上昇人数",
+        default=0,
+    )
+
+    failed_count = models.PositiveIntegerField(
+        "判定失敗人数",
+        default=0,
+    )
+
+    skipped_count = models.PositiveIntegerField(
+        "判定対象外人数",
+        default=0,
+    )
+
+    result = models.JSONField(
+        "判定結果",
+        default=list,
+        blank=True,
+    )
+
+    error_message = models.TextField(
+        "エラー内容",
+        blank=True,
+    )
+
+    created_at = models.DateTimeField(
+        "開始日時",
+        auto_now_add=True,
+    )
+
+    completed_at = models.DateTimeField(
+        "完了日時",
+        null=True,
+        blank=True,
+    )
+
+    class Meta:
+        verbose_name = verbose_name_plural = "AI判定ジョブ"
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(
+                fields=["alert", "status"],
+                name="ai_job_alert_status_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.alert} / {self.get_status_display()}"
 
 
 class OperationLog(models.Model):

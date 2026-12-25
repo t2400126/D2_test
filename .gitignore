@@ -7,3 +7,6 @@ __pycache__/
 
 # SQLiteデータベース
 db.sqlite3
+
+#　APIキーなどの機密情報
+.env

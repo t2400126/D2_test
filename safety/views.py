@@ -11,9 +11,13 @@ from django.views import generic
 
 from .forms import AnswerForm, AutoAlertForm, IssueAlertForm
 from .guidance import COMMON_NOTE, build_guidance
+
+from django.views.decorators.http import require_POST
+
 from .models import (
     Alert,
     AlertRecipient as R,
+    AIJudgmentJob,
     AutoAlertSetting,
     Department,
     OperationLog,
@@ -63,21 +67,56 @@ URGENCY_ORDER = Case(
 # ======================================================================
 
 def rule_assess(recipient):
-    """
-    回答内容から緊急度を判定する。
-    AIや外部APIは使用しない。
-    """
+    """本人の回答内容から基本緊急度を判定する。"""
 
     if recipient.condition == R.Condition.SEVERE:
-        return R.Urgency.HIGH, "本人が重傷のため、優先対応が必要です。"
+        return (
+            R.Urgency.HIGH,
+            "本人が重傷と回答しているため、優先対応が必要です。",
+        )
 
-    if (
-        recipient.condition == R.Condition.MINOR
-        or recipient.family_status == R.Family.DAMAGED
-    ):
-        return R.Urgency.MID, "本人または家族に被害があるため、確認が必要です。"
+    if recipient.condition == R.Condition.MINOR:
+        return (
+            R.Urgency.MID,
+            "本人が軽傷と回答しているため、確認が必要です。",
+        )
 
-    return R.Urgency.LOW, "回答内容から、通常の対応と判断しました。"
+    if recipient.condition == R.Condition.OK:
+        return (
+            R.Urgency.LOW,
+            "本人は無事と回答しています。",
+        )
+
+    return (
+        R.Urgency.LOW,
+        "本人の状態を確認できていないため、追加確認が必要です。",
+    )
+
+def ensure_rule_urgencies(queryset):
+    """緊急度が未判定の回答にだけルール判定を適用する。"""
+
+    recipients = queryset.filter(
+        answered_at__isnull=False,
+        urgency="",
+    )
+
+    for recipient in recipients:
+        urgency, reason = rule_assess(recipient)
+
+        recipient.urgency = urgency
+        recipient.urgency_reason = reason
+        recipient.urgency_source = R.UrgencySource.RULE
+        recipient.urgency_judged_at = (
+            recipient.answered_at or timezone.now()
+        )
+
+        recipient.save(update_fields=[
+            "urgency",
+            "urgency_reason",
+            "urgency_source",
+            "urgency_judged_at",
+        ])
+
 
 
 def rule_reminder_level(answered, total, elapsed_minutes):
@@ -125,20 +164,30 @@ def _summary(data):
 
 
 def _save_answer(r, data):
-    """
-    回答内容を保存し、ルールベースで緊急度を判定する。
-    """
+    """回答内容を保存し、変更があった場合だけ緊急度を再設定する。"""
+
+    old_data = {
+        name: getattr(r, name)
+        for name in ANSWER_FIELDS
+    }
+
+    changed = any(
+        old_data[name] != data[name]
+        for name in ANSWER_FIELDS
+    )
 
     for name in ANSWER_FIELDS:
         setattr(r, name, data[name])
 
     r.answered_at = timezone.now()
 
-    r.urgency, r.urgency_reason = rule_assess(r)
-    r.urgency_source = R.UrgencySource.RULE
-    r.urgency_judged_at = r.answered_at
+    if changed or not r.urgency:
+        r.urgency, r.urgency_reason = rule_assess(r)
+        r.urgency_source = R.UrgencySource.RULE
+        r.urgency_judged_at = r.answered_at
 
     r.save()
+
 
 
 def answer(request, token):
@@ -485,12 +534,17 @@ def dashboard(request):
     department = request.GET.get("department", "")
     site = request.GET.get("site", "")
 
-    # キャッシュを使わず、その都度集計する
+    # 未判定の回答にルール判定を適用
+    ensure_rule_urgencies(
+      _filter_recipients(alert, department, site)
+    )
+
+    # ルール判定後にダッシュボードを集計
     data = _build_dashboard(
-        alert.pk,
-        department,
-        site,
-        tab,
+      alert.pk,
+      department,
+      site,
+      tab,
     )
 
     ctx.update(data)
@@ -503,6 +557,100 @@ def dashboard(request):
     )
 
     return render(request, "safety/dashboard.html", ctx)
+
+
+
+
+@require_POST
+def ai_judge_all(request):
+    """一括AI判定ジョブを開始する。"""
+
+    alert_id = request.POST.get("alert_id")
+
+    if not alert_id or not alert_id.isdigit():
+        return JsonResponse(
+            {"error": "対象の発報が不正です。"},
+            status=400,
+        )
+
+    alert = get_object_or_404(Alert, pk=alert_id)
+
+    # 同じ発報で実行中のジョブがあれば二重起動しない
+    active_job = AIJudgmentJob.objects.filter(
+        alert=alert,
+        status__in=[
+            AIJudgmentJob.Status.WAITING,
+            AIJudgmentJob.Status.RUNNING,
+        ],
+    ).first()
+
+    if active_job:
+        return JsonResponse({
+            "job_id": active_job.pk,
+            "status": active_job.status,
+            "message": "AI判定はすでに実行中です。",
+        })
+
+    # 新しいジョブを登録
+    job = AIJudgmentJob.objects.create(
+        alert=alert,
+        status=AIJudgmentJob.Status.WAITING,
+    )
+
+    # バックグラウンド処理を開始
+    from .ai_tasks import start_ai_judgment_job
+    start_ai_judgment_job(job.pk)
+
+    return JsonResponse({
+        "job_id": job.pk,
+        "status": job.status,
+        "message": "AI判定を開始しました。",
+    })
+
+
+def ai_judge_status(request):
+    """AI判定ジョブの進捗と結果を返す。"""
+
+    alert_id = request.GET.get("alert_id")
+    job_id = request.GET.get("job_id")
+
+    if not alert_id or not alert_id.isdigit():
+        return JsonResponse(
+            {"error": "対象の発報が不正です。"},
+            status=400,
+        )
+
+    alert = get_object_or_404(Alert, pk=alert_id)
+
+    jobs = AIJudgmentJob.objects.filter(alert=alert)
+
+    if job_id and job_id.isdigit():
+        job = get_object_or_404(jobs, pk=job_id)
+    else:
+        job = jobs.first()
+
+    if job is None:
+        return JsonResponse({
+            "status": "none",
+            "message": "AI判定ジョブはありません。",
+        })
+
+    return JsonResponse({
+        "job_id": job.pk,
+        "status": job.status,
+        "total_count": job.total_count,
+        "processed_count": job.processed_count,
+        "raised_count": job.raised_count,
+        "failed_count": job.failed_count,
+        "skipped_count": job.skipped_count,
+        "result": job.result,
+        "error_message": job.error_message,
+        "completed": job.status in [
+            AIJudgmentJob.Status.COMPLETED,
+            AIJudgmentJob.Status.FAILED,
+        ],
+    })
+
 
 
 class ResponseListView(generic.ListView):
@@ -519,10 +667,17 @@ class ResponseListView(generic.ListView):
 
         get = self.request.GET
 
-        qs = _filtered(
+        # 発報に属する回答対象者を取得
+        base_qs = _filtered(
             self.request,
             self.alert,
-        ).filter(answered_at__isnull=False)
+        )
+
+        # 緊急度が未判定の回答にルール判定を適用
+        ensure_rule_urgencies(base_qs)
+
+        # 回答済みだけを一覧表示
+        qs = base_qs.filter(answered_at__isnull=False)
 
         if get.get("condition"):
             qs = qs.filter(condition=get["condition"])
@@ -551,6 +706,7 @@ class ResponseListView(generic.ListView):
             .annotate(order=URGENCY_ORDER)
             .order_by("order", "-answered_at")
         )
+
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
