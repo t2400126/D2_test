@@ -44,4 +44,16 @@ urlpatterns = [
         name="unanswered_status",
     ),
     path("manage/demo-links/", staff(views.demo_links), name="demo_links"),
+
+    # 非同期AI判定
+    path(
+        "manage/ai-judge-all/",
+        staff(views.ai_judge_all),
+        name="ai_judge_all",
+    ),
+    path(
+        "manage/ai-judge-status/",
+        staff(views.ai_judge_status),
+        name="ai_judge_status",
+    ),
 ]
